@@ -1,6 +1,6 @@
 // 관리자 대시보드 — 운영 현황 요약 + 빠른 실행 + sub-view 디스패치.
 import React, { useEffect, useState } from 'react';
-import { ChevronRight, FileSpreadsheet, Users, Clock, RefreshCw, ImagePlus, Activity, Zap } from 'lucide-react';
+import { ChevronRight, FileSpreadsheet, Users, Clock, RefreshCw, ImagePlus, Activity, Zap, Pencil } from 'lucide-react';
 import { ScreenWrapper } from '../../components/Layout';
 import { toastApi } from '../../toast';
 import { authFetch } from '../../authFetch';
@@ -11,8 +11,9 @@ import { OverdueMembers } from './OverdueMembers';
 import { UploadStatus } from './UploadStatus';
 import { ActivityLog, type ActivityFilter } from './ActivityLog';
 import { BookSearchUpload } from './BookSearchUpload';
+import { BookEdit } from './BookEdit';
 
-type SubView = 'main' | 'members' | 'all-members' | 'overdue-members' | 'upload-status' | 'activities' | 'book-search';
+type SubView = 'main' | 'members' | 'all-members' | 'overdue-members' | 'upload-status' | 'activities' | 'book-search' | 'book-edit';
 
 const ACTIVITY_RANGE_DAYS = 14;
 
@@ -325,6 +326,8 @@ export const AdminDashboard = ({
     );
   if (subView === 'book-search')
     return <BookSearchUpload onBack={() => goSubView('main')} />;
+  if (subView === 'book-edit')
+    return <BookEdit onBack={() => goSubView('main')} />;
 
   // === 메인 화면 ===
   return (
@@ -412,7 +415,7 @@ export const AdminDashboard = ({
           </div>
         </div>
 
-        <div className="grid grid-cols-4 gap-2 text-center">
+        <div className="grid grid-cols-5 gap-1.5 text-center">
           <button
             onClick={() => goSubView('book-search')}
             className="flex flex-col items-center justify-center gap-2 bg-[#e6eacb] text-primary py-3 px-1 rounded-xl transition-all active:scale-95"
@@ -422,6 +425,17 @@ export const AdminDashboard = ({
             </div>
             <span className="text-[10px] font-black leading-tight">
               도서 <br /> 업로드
+            </span>
+          </button>
+          <button
+            onClick={() => goSubView('book-edit')}
+            className="flex flex-col items-center justify-center gap-2 bg-[#e6eacb] text-primary py-3 px-1 rounded-xl transition-all active:scale-95"
+          >
+            <div className="p-2 bg-primary/15 rounded-lg">
+              <Pencil size={18} />
+            </div>
+            <span className="text-[10px] font-black leading-tight">
+              도서 <br /> 수정
             </span>
           </button>
           <button

@@ -4,6 +4,8 @@ import { motion } from 'motion/react';
 import { Search, BookOpen, MapPin, Check, ChevronRight, Camera, ArrowLeft } from 'lucide-react';
 import { toastApi } from '../../toast';
 import { authFetch } from '../../authFetch';
+import { ROOMS, SHELF_OPTIONS, ROW_OPTIONS, COL_OPTIONS } from './bookLocations';
+import { GenreSelect } from './GenreSelect';
 
 type BookResult = {
   title: string;
@@ -12,25 +14,6 @@ type BookResult = {
   cover: string;
   isbn: string;
   description?: string;
-};
-
-// 서가/행/열 선택지는 각 열람실 시트에 실제로 쓰이고 있는 값의 범위와 맞춰야 한다.
-// 2호집지하(K서가)는 김근태도서관 단체 대출 도서를 통째로 교체하는 칸이라 낱권 추가 대상이 아니다.
-const ROOMS = ['새벽도서관', '별빛책방', '2호집301호'];
-const SHELF_OPTIONS: Record<string, string[]> = {
-  '새벽도서관': ['A', 'B'],
-  '별빛책방': ['D', 'E', 'F', 'G'],
-  '2호집301호': ['J'],
-};
-const ROW_OPTIONS: Record<string, number[]> = {
-  '새벽도서관': [1, 2, 3, 4, 5, 6, 7],
-  '별빛책방': [1, 2, 3],
-  '2호집301호': [1, 2, 3, 4, 5, 6],
-};
-const COL_OPTIONS: Record<string, number[]> = {
-  '새벽도서관': [1, 2, 3, 4, 5],
-  '별빛책방': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14],
-  '2호집301호': [1, 2, 3, 4, 5],
 };
 
 export const BookSearchUpload = ({ onBack }: { onBack: () => void }) => {
@@ -243,16 +226,7 @@ export const BookSearchUpload = ({ onBack }: { onBack: () => void }) => {
               </div>
             </div>
 
-            <div>
-              <label className="text-xs font-bold text-onSurfaceVariant px-1 block mb-2">장르 (선택)</label>
-              <input
-                type="text"
-                value={genre}
-                onChange={(e) => setGenre(e.target.value)}
-                placeholder="예: 소설, 자연과학, 에세이 …"
-                className="w-full bg-white border border-[#e2e3d6]/60 rounded-xl py-3.5 px-4 text-base font-medium font-korean focus:ring-2 focus:ring-primary/20 transition-all"
-              />
-            </div>
+            <GenreSelect value={genre} onChange={setGenre} label="장르 (선택)" />
           </div>
 
           <motion.button

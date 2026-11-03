@@ -497,14 +497,8 @@ app.post('/api/books/add', requireAdmin, async (req, res) => {
       return res.status(400).json({ error: `유효하지 않은 열람실입니다. 가능한 값: ${TARGET_SHEETS.join(', ')}` });
     }
 
-    const prefix = SHEET_PREFIX[room];
     const rows = await sheetsDb.listAll(room);
-    let maxCodeNum = 0;
-    for (const r of rows) {
-      const m = String(r['도서코드'] || '').match(new RegExp(`^${prefix}-?(\\d+)$`));
-      if (m) maxCodeNum = Math.max(maxCodeNum, parseInt(m[1], 10));
-    }
-    const newCode = `${prefix}-${String(maxCodeNum + 1).padStart(5, '0')}`;
+    const newCode = nextBookCode(room, rows);
 
     const newBook = {
       '위치': room,
@@ -521,63 +515,8 @@ app.post('/api/books/add', requireAdmin, async (req, res) => {
       '등록일': new Date().toISOString().split('T')[0],
     };
 
-    // 서가(알파), 행(숫자), 열(숫자) 순으로 정렬 삽입.
-    // "같은 위치(A,3,1)의 마지막 도서 바로 아래"에 삽입:
-    //   - maxShelf/Row/Col 로 역순(out-of-order) 행을 무시
-    //   - in-order 행 중 새 도서 위치 이하인 마지막 행을 추적(insertAfterIdx)
-    //   - 새 도서보다 큰 행이 나타나면 break → insertAfterIdx + 1 위치에 삽입
-    const newShelf = String(shelf || '');
-    const newRowNum = parseFloat(String(row || '0')) || 0;
-    const newColNum = parseFloat(String(col || '0')) || 0;
-
-    let insertAfterIdx = -1; // -1이면 맨 앞에 삽입
-    let foundGreater = false;
-    let maxShelf = '', maxRowNum = 0, maxColNum = 0;
-
-    for (let i = 0; i < rows.length; i++) {
-      const r = rows[i];
-      const rShelf = String(r['서가'] || '');
-      if (!rShelf) continue; // 빈 행 건너뜀
-
-      const rRowNum = parseFloat(String(r['행'] || '0')) || 0;
-      const rColNum = parseFloat(String(r['열'] || '0')) || 0;
-
-      // 역순 행 무시
-      const inOrder =
-        rShelf > maxShelf ||
-        (rShelf === maxShelf && rRowNum > maxRowNum) ||
-        (rShelf === maxShelf && rRowNum === maxRowNum && rColNum >= maxColNum);
-
-      if (!inOrder) continue;
-
-      maxShelf = rShelf;
-      maxRowNum = rRowNum;
-      maxColNum = rColNum;
-
-      // 이 행이 새 도서 위치 이하(같은 그룹 포함)이면 → 삽입 후보로 갱신
-      const existingLessOrEqual =
-        rShelf < newShelf ||
-        (rShelf === newShelf && rRowNum < newRowNum) ||
-        (rShelf === newShelf && rRowNum === newRowNum && rColNum <= newColNum);
-
-      if (existingLessOrEqual) {
-        insertAfterIdx = i; // 같은 위치의 마지막 행을 계속 갱신
-      } else {
-        foundGreater = true; // 새 도서보다 큰 행 발견 → 여기서 중단
-        break;
-      }
-    }
-
-    if (!foundGreater) {
-      // 새 도서보다 큰 행이 없음 → 맨 끝에 추가
-      await sheetsDb.append(room, newBook);
-    } else if (insertAfterIdx === -1) {
-      // 모든 행이 새 도서보다 큼 → 맨 앞(0번)에 삽입
-      await sheetsDb.insertAt(room, newBook, 0);
-    } else {
-      // 마지막 같은-위치 행 바로 다음에 삽입
-      await sheetsDb.insertAt(room, newBook, insertAfterIdx + 1);
-    }
+    // 서가(알파) → 행 → 열 순 정렬을 유지하도록 제자리에 끼워 넣는다.
+    await insertBookRow(room, newBook, rows);
 
     await logActivity({ type: 'book_add', user: '관리자', book: title, action: room });
 
@@ -588,6 +527,244 @@ app.post('/api/books/add', requireAdmin, async (req, res) => {
   } catch (error) {
     console.error('POST /api/books/add error:', error);
     res.status(500).json({ error: '도서 추가 중 오류가 발생했습니다.' });
+  }
+});
+
+// =============================================================================
+// 도서 행 조작 — 추가/수정/이동이 공통으로 쓰는 헬퍼
+// =============================================================================
+
+// 탭에 이미 쌓여 있는 도서코드 중 가장 큰 번호의 다음 코드를 만든다.
+// 접두어가 탭마다 다르므로(X/Y/Z/J) 탭을 옮기면 코드도 새로 받아야 한다.
+function nextBookCode(room: string, rows: any[]): string {
+  const prefix = SHEET_PREFIX[room] || room.substring(0, 1);
+  let maxCodeNum = 0;
+  for (const r of rows) {
+    const m = String(r['도서코드'] || '').match(new RegExp(`^${prefix}-?(\\d+)$`));
+    if (m) maxCodeNum = Math.max(maxCodeNum, parseInt(m[1], 10));
+  }
+  return `${prefix}-${String(maxCodeNum + 1).padStart(5, '0')}`;
+}
+
+// 서가(알파) → 행(숫자) → 열(숫자) 순으로 정렬돼 있다는 전제로,
+// 주어진 위치의 도서가 들어갈 데이터 행 인덱스(0-based)를 찾는다. null이면 맨 끝.
+// "같은 위치(A,3,1)의 마지막 도서 바로 아래"에 들어가도록:
+//   - maxShelf/Row/Col 로 역순(out-of-order) 행을 무시
+//   - in-order 행 중 대상 위치 이하인 마지막 행을 추적(insertAfterIdx)
+//   - 대상보다 큰 행이 나타나면 break → insertAfterIdx + 1 위치에 삽입
+function findSortedInsertIndex(rows: any[], shelf: string, row: string, col: string): number | null {
+  const newShelf = String(shelf || '');
+  const newRowNum = parseFloat(String(row || '0')) || 0;
+  const newColNum = parseFloat(String(col || '0')) || 0;
+
+  let insertAfterIdx = -1; // -1이면 맨 앞에 삽입
+  let foundGreater = false;
+  let maxShelf = '', maxRowNum = 0, maxColNum = 0;
+
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i];
+    const rShelf = String(r['서가'] || '');
+    if (!rShelf) continue; // 빈 행 건너뜀
+
+    const rRowNum = parseFloat(String(r['행'] || '0')) || 0;
+    const rColNum = parseFloat(String(r['열'] || '0')) || 0;
+
+    // 역순 행 무시
+    const inOrder =
+      rShelf > maxShelf ||
+      (rShelf === maxShelf && rRowNum > maxRowNum) ||
+      (rShelf === maxShelf && rRowNum === maxRowNum && rColNum >= maxColNum);
+
+    if (!inOrder) continue;
+
+    maxShelf = rShelf;
+    maxRowNum = rRowNum;
+    maxColNum = rColNum;
+
+    // 이 행이 대상 위치 이하(같은 그룹 포함)이면 → 삽입 후보로 갱신
+    const existingLessOrEqual =
+      rShelf < newShelf ||
+      (rShelf === newShelf && rRowNum < newRowNum) ||
+      (rShelf === newShelf && rRowNum === newRowNum && rColNum <= newColNum);
+
+    if (existingLessOrEqual) {
+      insertAfterIdx = i; // 같은 위치의 마지막 행을 계속 갱신
+    } else {
+      foundGreater = true; // 대상보다 큰 행 발견 → 여기서 중단
+      break;
+    }
+  }
+
+  if (!foundGreater) return null; // 대상보다 큰 행이 없음 → 맨 끝
+  return insertAfterIdx + 1;
+}
+
+// 정렬 순서를 지켜 도서 행 하나를 탭에 넣는다. rows를 넘기면 다시 읽지 않는다.
+async function insertBookRow(room: string, book: any, rows?: any[]): Promise<void> {
+  const target = rows ?? (await sheetsDb.listAll(room));
+  const idx = findSortedInsertIndex(target, String(book['서가'] || ''), String(book['행'] || ''), String(book['열'] || ''));
+  if (idx === null) await sheetsDb.append(room, book);
+  else await sheetsDb.insertAt(room, book, idx);
+}
+
+// 도서 탭은 'id'가 아니라 '도서코드'가 키라서 sheetsDb.updateById/findById를 쓸 수 없다.
+// 네 탭을 훑어 그 코드가 있는 탭과 데이터 행 인덱스(0-based)를 찾는다.
+async function findBookRow(code: string): Promise<{ room: string; rows: any[]; index: number } | null> {
+  for (const room of TARGET_SHEETS) {
+    let rows: any[];
+    try { rows = await sheetsDb.listAll(room); }
+    catch (e) { console.warn(`탭 "${room}" 읽기 실패:`, (e as Error).message); continue; }
+    const index = rows.findIndex((r) => String(r['도서코드'] || '').trim() === code);
+    if (index !== -1) return { room, rows, index };
+  }
+  return null;
+}
+
+// 데이터 행(0-based) 하나를 시트에서 삭제한다. 헤더가 시트의 0번 행.
+async function deleteSheetRow(tab: string, dataRowIndex: number): Promise<void> {
+  const gid = await getSheetGid(tab);
+  const startIndex = dataRowIndex + 1;
+  await sheets.spreadsheets.batchUpdate({
+    spreadsheetId: SHEET_ID,
+    requestBody: {
+      requests: [{
+        deleteDimension: { range: { sheetId: gid, dimension: 'ROWS', startIndex, endIndex: startIndex + 1 } },
+      }],
+    },
+  });
+}
+
+// 도서코드나 제목이 바뀌면 loans의 bookId/bookTitle이 끊어진다. 해당 칸만 집어서 갱신한다.
+// (sheetsDb.updateById는 행 전체를 다시 쓰는데, loans 헤더에는 수식이 깨진 #REF! 컬럼이
+//  섞여 있어 통째로 덮어쓰면 그 칸들까지 날아간다.)
+async function repointLoans(oldBookId: string, newBookId: string, newTitle?: string): Promise<number> {
+  const headers = await getHeaders('loans');
+  const idCol = headers.indexOf('bookId');
+  const titleCol = headers.indexOf('bookTitle');
+  if (idCol === -1) return 0;
+
+  const loans = await sheetsDb.listAll('loans');
+  const data: { range: string; values: string[][] }[] = [];
+  let matched = 0;
+
+  for (let i = 0; i < loans.length; i++) {
+    if (String(loans[i].bookId || '').trim() !== oldBookId) continue;
+    matched++;
+    const sheetRow = i + 2;
+    if (newBookId !== oldBookId) {
+      data.push({ range: `loans!${colLetter(idCol)}${sheetRow}`, values: [[newBookId]] });
+    }
+    if (newTitle && titleCol !== -1 && String(loans[i].bookTitle || '').trim() !== newTitle) {
+      data.push({ range: `loans!${colLetter(titleCol)}${sheetRow}`, values: [[newTitle]] });
+    }
+  }
+
+  if (data.length > 0) {
+    await sheets.spreadsheets.values.batchUpdate({
+      spreadsheetId: SHEET_ID,
+      requestBody: { valueInputOption: 'RAW', data },
+    });
+  }
+  return matched;
+}
+
+// 기존 도서 수정 — 제목/저자/출판사/장르 수정, 서가·행·열 재배치, 열람실(탭) 이동.
+// 열람실을 옮기면 탭마다 도서코드 접두어가 달라 코드를 새로 발급하므로,
+// 그 코드를 들고 있는 loans 행의 bookId도 함께 고쳐야 대출 기록이 끊기지 않는다.
+app.patch('/api/books/:id', requireAdmin, async (req, res) => {
+  try {
+    const code = String(req.params.id || '').trim();
+    if (!code) return res.status(400).json({ error: '도서코드가 필요합니다.' });
+
+    const found = await findBookRow(code);
+    if (!found) return res.status(404).json({ error: `도서코드 ${code}에 해당하는 도서를 찾을 수 없습니다.` });
+
+    const { title, author, publisher, genre, shelf, row, col, room } = req.body;
+    const targetRoom = room === undefined || room === null || String(room).trim() === ''
+      ? found.room
+      : String(room).trim();
+    if (!TARGET_SHEETS.includes(targetRoom)) {
+      return res.status(400).json({ error: `유효하지 않은 열람실입니다. 가능한 값: ${TARGET_SHEETS.join(', ')}` });
+    }
+
+    // 넘어오지 않은 필드는 기존 값을 그대로 둔다.
+    const cur = found.rows[found.index];
+    const keep = (v: any, key: string) => (v === undefined || v === null ? String(cur[key] || '').trim() : String(v).trim());
+    const next: any = {
+      ...cur,
+      '제목': keep(title, '제목'),
+      '저자': keep(author, '저자'),
+      '출판사': keep(publisher, '출판사'),
+      '장르': keep(genre, '장르'),
+      '서가': keep(shelf, '서가'),
+      '행': keep(row, '행'),
+      '열': keep(col, '열'),
+    };
+    if (!next['제목']) return res.status(400).json({ error: '제목은 비울 수 없습니다.' });
+
+    const movedRoom = targetRoom !== found.room;
+    const movedShelf =
+      next['서가'] !== String(cur['서가'] || '').trim() ||
+      next['행'] !== String(cur['행'] || '').trim() ||
+      next['열'] !== String(cur['열'] || '').trim();
+    const retitled = next['제목'] !== String(cur['제목'] || '').trim();
+
+    let newCode = code;
+    let loansFixed = 0;
+
+    if (movedRoom) {
+      const targetRows = await sheetsDb.listAll(targetRoom);
+      newCode = nextBookCode(targetRoom, targetRows);
+      // '위치' 열 표기는 탭마다 조금씩 다르다(2호집301호 탭은 "2호집 301호"). 그 탭의 기존 표기를 따른다.
+      const roomLabel = String(targetRows.find((r) => String(r['위치'] || '').trim())?.['위치'] || targetRoom).trim();
+      const moved = { ...next, '위치': roomLabel, '도서코드': newCode };
+
+      // 넣기 → 지우기 순서를 지킬 것. 지우기를 먼저 하면 삽입이 실패했을 때 책이 사라진다.
+      // (반대로 삽입 후 삭제가 실패하면 같은 책이 두 탭에 남으므로 복구는 가능하다.)
+      await insertBookRow(targetRoom, moved, targetRows);
+      await deleteSheetRow(found.room, found.index);
+      loansFixed = await repointLoans(code, newCode, next['제목']);
+    } else if (movedShelf) {
+      // 같은 탭 안 재배치 — 셀만 고치면 정렬이 깨져서 이후 신규 도서가 엉뚱한 자리에 들어간다.
+      // 행을 지우고 정렬 위치에 다시 끼워 넣는다.
+      await deleteSheetRow(found.room, found.index);
+      await insertBookRow(found.room, next, found.rows.filter((_, i) => i !== found.index));
+      if (retitled) loansFixed = await repointLoans(code, code, next['제목']);
+    } else {
+      // 위치는 그대로 → 바뀐 칸만 덮어쓴다.
+      const headers = await getHeaders(found.room);
+      const sheetRow = found.index + 2;
+      const data: { range: string; values: string[][] }[] = [];
+      for (const key of ['제목', '저자', '출판사', '장르']) {
+        if (next[key] === String(cur[key] || '').trim()) continue;
+        const idx = headers.indexOf(key);
+        if (idx === -1) continue;
+        data.push({ range: `${found.room}!${colLetter(idx)}${sheetRow}`, values: [[next[key]]] });
+      }
+      if (data.length === 0) {
+        return res.json({ ok: true, bookId: code, room: found.room, movedRoom: false, changed: false, loansFixed: 0 });
+      }
+      await sheets.spreadsheets.values.batchUpdate({
+        spreadsheetId: SHEET_ID,
+        requestBody: { valueInputOption: 'RAW', data },
+      });
+      if (retitled) loansFixed = await repointLoans(code, code, next['제목']);
+    }
+
+    await logActivity({
+      type: 'book_edit',
+      user: (req as any).authUser?.name || '관리자',
+      book: next['제목'],
+      action: movedRoom ? `${found.room} → ${targetRoom}` : '도서 정보 수정',
+    });
+
+    // 캐시 무효화 — 다음 /api/books 호출 시 구글 시트에서 재동기화
+    lastSyncAt = 0;
+
+    res.json({ ok: true, bookId: newCode, oldBookId: code, room: targetRoom, movedRoom, changed: true, loansFixed });
+  } catch (error) {
+    console.error('PATCH /api/books/:id error:', error);
+    res.status(500).json({ error: '도서 수정 중 오류가 발생했습니다.' });
   }
 });
 

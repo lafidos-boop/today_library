@@ -197,12 +197,12 @@ export const BookEdit = ({ onBack }: { onBack: () => void }) => {
           <div className="space-y-4">
             <div>
               <label className="text-xs font-bold text-onSurfaceVariant px-1 block mb-2">열람실</label>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 gap-2">
                 {roomChoices.map((r) => (
                   <button
                     key={r}
                     onClick={() => changeRoom(r)}
-                    className={`py-3 px-1 rounded-xl text-[13px] font-black whitespace-nowrap transition-all active:scale-95 ${
+                    className={`py-3 px-1 rounded-xl text-sm font-black whitespace-nowrap transition-all active:scale-95 ${
                       room === r ? 'bg-primary text-white shadow-md shadow-primary/20' : 'bg-[#e6eacb] text-primary'
                     }`}
                   >

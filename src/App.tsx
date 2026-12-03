@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { AlertCircle, Sprout } from 'lucide-react';
 import { toastApi } from './toast';
 import { motion, AnimatePresence } from 'motion/react';
@@ -158,18 +158,33 @@ export default function App() {
   };
 
   // === 위치(서가/행/열) 쿼리 파서 ===
+  // 서가 이름은 장서에 실제로 들어 있는 값에서 뽑아 쓴다.
+  // 전에는 [a-g]로 박혀 있어서 J서가(2호집301호)·K서가(2호집지하)와
+  // 오늘제주의 거실·안방이 위치 검색에서 빠졌다. 그렇다고 [a-z]로 넓히면
+  // "t" 같은 한 글자 제목 검색이 위치 검색에 가로채인다.
+  const shelfNames = useMemo(() => {
+    const names = new Set<string>();
+    for (const b of books) {
+      const s = String(b.location?.shelf || '').trim().toLowerCase();
+      if (s && s !== '-') names.add(s);
+    }
+    // 긴 이름을 먼저 두어 '거실'이 '거'보다 먼저 걸리게 한다.
+    return [...names].sort((a, b) => b.length - a.length);
+  }, [books]);
+
   const parseLocationQuery = (raw: string): { shelf: string; row: string | null; col: string | null } | null => {
     const t = raw.replace(/\s+/g, ' ').trim().toLowerCase();
-    if (!t) return null;
+    if (!t || shelfNames.length === 0) return null;
+    const alt = shelfNames.map(s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
     let m;
-    m = t.match(/^(?:서가\s*)?([a-g])(?:\s*서가)?$/);
-    if (m) return { shelf: m[1].toUpperCase(), row: null, col: null };
-    m = t.match(/^(?:서가\s*)?([a-g])\s*(\d+)\s*행(?:\s*(\d+)\s*열)?$/);
-    if (m) return { shelf: m[1].toUpperCase(), row: m[2], col: m[3] || null };
-    m = t.match(/^(?:서가\s*)?([a-g])\s*[-_\s]\s*(\d+)(?:\s*[-_\s]\s*(\d+))?$/);
-    if (m) return { shelf: m[1].toUpperCase(), row: m[2], col: m[3] || null };
-    m = t.match(/^([a-g])(\d)$/);
-    if (m) return { shelf: m[1].toUpperCase(), row: m[2], col: null };
+    m = t.match(new RegExp(`^(?:서가\\s*)?(${alt})(?:\\s*서가)?$`));
+    if (m) return { shelf: m[1], row: null, col: null };
+    m = t.match(new RegExp(`^(?:서가\\s*)?(${alt})\\s*(\\d+)\\s*행(?:\\s*(\\d+)\\s*열)?$`));
+    if (m) return { shelf: m[1], row: m[2], col: m[3] || null };
+    m = t.match(new RegExp(`^(?:서가\\s*)?(${alt})\\s*[-_\\s]\\s*(\\d+)(?:\\s*[-_\\s]\\s*(\\d+))?$`));
+    if (m) return { shelf: m[1], row: m[2], col: m[3] || null };
+    m = t.match(new RegExp(`^(${alt})(\\d)$`));
+    if (m) return { shelf: m[1], row: m[2], col: null };
     return null;
   };
 
@@ -210,34 +225,34 @@ export default function App() {
     const loc = parseLocationQuery(query);
     const genreQuery = parseGenreQuery(query);
 
-    const filtered = books.filter(book => {
+    const matchesLocation = (book: Book) => {
+      if (!loc) return false;
       const shelf = book.location.shelf.toLowerCase();
       const row = String(book.location.row).trim();
       const col = String(book.location.col).trim();
+      if (shelf !== loc.shelf.toLowerCase()) return false;
+      if (loc.row !== null && row !== loc.row) return false;
+      if (loc.col !== null && col !== loc.col) return false;
+      return true;
+    };
 
-      if (loc) {
-        if (shelf !== loc.shelf.toLowerCase()) return false;
-        if (loc.row !== null && row !== loc.row) return false;
-        if (loc.col !== null && col !== loc.col) return false;
-        return true;
-      }
+    const matchesTerm = (book: Book) =>
+      book.title.toLowerCase().includes(term) ||
+      book.author.toLowerCase().includes(term) ||
+      book.publisher.toLowerCase().includes(term) ||
+      book.location.room.toLowerCase().includes(term) ||
+      book.genre.toLowerCase().includes(term);
 
-      if (genreQuery) {
-        return book.genre.toLowerCase().includes(genreQuery);
-      }
-
-      const title = book.title.toLowerCase();
-      const author = book.author.toLowerCase();
-      const publisher = book.publisher.toLowerCase();
-      const room = book.location.room.toLowerCase();
-      const genre = book.genre.toLowerCase();
-
-      return title.includes(term) ||
-             author.includes(term) ||
-             publisher.includes(term) ||
-             room.includes(term) ||
-             genre.includes(term);
-    });
+    // 위치 검색을 먼저 보되, 해당 칸에 책이 없으면 일반 검색으로 넘긴다.
+    // 서가 이름이 '안방'처럼 낱말이라 제목에도 들어갈 수 있어서,
+    // 위치로 0건이면 제목·저자 쪽을 찾아 주는 편이 막다른 길이 되지 않는다.
+    let filtered: Book[] = [];
+    if (loc) filtered = books.filter(matchesLocation);
+    if (filtered.length === 0) {
+      filtered = genreQuery
+        ? books.filter(book => book.genre.toLowerCase().includes(genreQuery))
+        : books.filter(matchesTerm);
+    }
     setSearchQuery(query);
     setSearchResults(filtered);
     setScreen('search-results');

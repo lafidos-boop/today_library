@@ -274,6 +274,92 @@ const TARGET_SHEETS = ['새벽도서관', '별빛책방', '2호집지하', '2호
 // 기존 최대 번호를 못 찾아 새 도서가 W-00001부터 따로 매겨진다.
 const SHEET_PREFIX: { [key: string]: string } = { '새벽도서관': 'X', '별빛책방': 'Y', '2호집지하': 'Z', '2호집301호': 'J', '오늘제주': 'T' };
 
+// =============================================================================
+// 전시 (2호집지하 이벤트 공간)
+// =============================================================================
+// 2호집지하는 책이 상주하지 않는 이벤트 공간이다. 다른 서가의 책을 기간 동안만
+// 가져다 놓는데, 이때 PATCH /api/books/:id의 열람실 이동을 쓰면 안 된다.
+// 그 경로는 도서코드를 새로 발급하고(X-00123 → Z-00001) 원래 서가·행·열을
+// 어디에도 남기지 않아서, 전시가 끝나면 되돌릴 근거가 사라진다.
+// 그래서 원본 행은 그대로 두고 '전시' 탭으로 기간 동안만 위치를 덮어쓴다.
+// 종료일이 지나면 저절로 원위치로 돌아가므로 복귀 작업이 없고, 도서코드도 안 바뀐다.
+const EXHIBIT_SHEET = '전시';
+const EXHIBIT_ROOM = '2호집지하';
+
+// Vercel은 UTC로 돌아간다. new Date().toISOString()을 그대로 쓰면 종료일이
+// 한국 시간 오전 9시에 넘어가므로 KST 기준 날짜를 직접 만든다.
+function todayKST(): string {
+  return new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+// 운영자가 시트에 직접 입력하는 값이라 표기가 흔들린다.
+// 2026-12-10 / 2026.12.10 / 2026/12/10 / 26-12-10 을 모두 받는다.
+function normalizeDate(raw: any): string {
+  const s = String(raw ?? '').trim();
+  if (!s) return '';
+  const m = s.match(/^(\d{2}|\d{4})\s*[-./]\s*(\d{1,2})\s*[-./]\s*(\d{1,2})$/);
+  if (!m) return '';
+  const y = m[1].length === 2 ? `20${m[1]}` : m[1];
+  return `${y}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+}
+
+type ExhibitRow = { code: string; title: string; name: string; start: string; end: string; spot: string; note: string };
+
+async function readExhibitRows(): Promise<ExhibitRow[]> {
+  let rows: any[];
+  try { rows = await sheetsDb.listAll(EXHIBIT_SHEET); }
+  catch { return []; } // 탭이 없으면 전시 없음으로 본다
+  return rows
+    .map((r) => ({
+      code: String(r['도서코드'] || '').trim().toUpperCase(),
+      title: String(r['제목'] || '').trim(),
+      name: String(r['전시명'] || '').trim(),
+      start: normalizeDate(r['시작일']),
+      end: normalizeDate(r['종료일']),
+      spot: String(r['자리'] || '').trim(),
+      note: String(r['비고'] || '').trim(),
+    }))
+    .filter((e) => e.code && e.code !== '도서코드');
+}
+
+// 시작일·종료일 모두 포함한다(종료일 당일까지 전시 중).
+// 시작일이 비면 '이미 시작', 종료일이 비면 '지울 때까지'로 본다.
+function isExhibitActive(e: ExhibitRow, today: string): boolean {
+  if (e.start && today < e.start) return false;
+  if (e.end && today > e.end) return false;
+  return true;
+}
+
+// 원본은 손대지 않고 보여지는 location만 바꿔 끼운다.
+// location은 '지금 어디 있나', exhibit.home은 '평소 어디 있나'.
+function applyExhibits(books: any[], rows: ExhibitRow[], today: string): number {
+  const active = new Map<string, ExhibitRow>();
+  for (const e of rows) {
+    if (isExhibitActive(e, today) && !active.has(e.code)) active.set(e.code, e);
+  }
+  if (active.size === 0) return 0;
+
+  let applied = 0;
+  for (const b of books) {
+    const e = active.get(String(b.id).toUpperCase());
+    if (!e) continue;
+    b.exhibit = {
+      name: e.name || '전시',
+      start: e.start || undefined,
+      end: e.end || undefined,
+      note: e.note || undefined,
+      home: { ...b.location },
+    };
+    b.location = { shelf: e.spot || '전시', row: '-', col: '-', room: EXHIBIT_ROOM };
+    applied++;
+  }
+  if (applied < active.size) {
+    const ids = new Set(books.map((b) => String(b.id).toUpperCase()));
+    console.warn(`전시 탭에 있지만 장서에 없는 도서코드: ${[...active.keys()].filter((c) => !ids.has(c)).join(', ')}`);
+  }
+  return applied;
+}
+
 async function logActivity(activity: { type: string; user?: string; book?: string; action?: string }) {
   try {
     await sheetsDb.append('activities', {
@@ -382,6 +468,12 @@ async function fetchBooksFromGoogleSheet() {
     }
     console.log('Overall Shelf Statistics:', overallStats);
     console.log(`Total books synchronized: ${allBooks.length}`);
+
+    // 전시 덮어쓰기는 장서를 다 읽은 뒤에 한다. 전시 탭이 없거나 비어 있으면 아무 일도 안 일어난다.
+    const today = todayKST();
+    const applied = applyExhibits(allBooks, await readExhibitRows(), today);
+    if (applied > 0) console.log(`전시 적용: ${applied}권 (기준일 ${today} KST)`);
+
     if (allBooks.length > 0) cachedBooks = allBooks;
     lastSyncAt = Date.now();
     return allBooks;
@@ -467,6 +559,34 @@ app.get('/api/books', async (req, res) => {
   } catch (error) {
     console.error('API /api/books error:', error);
     res.json([]);
+  }
+});
+
+// 전시 탭에 적은 내용이 제대로 먹었는지 확인하는 읽기 전용 엔드포인트.
+// 도서코드를 잘못 적으면 조용히 무시되기 때문에, 틀린 코드를 집어내는 쪽이 중요하다.
+app.get('/api/exhibits', async (_req, res) => {
+  try {
+    const today = todayKST();
+    const rows = await readExhibitRows();
+    const books = cachedBooks.length > 0 ? cachedBooks : await fetchBooksFromGoogleSheet();
+    const byCode = new Map(books.map((b: any) => [String(b.id).toUpperCase(), b]));
+    const show = (e: ExhibitRow) => ({
+      도서코드: e.code,
+      적어둔제목: e.title,
+      실제제목: byCode.get(e.code)?.title ?? null,
+      전시명: e.name,
+      기간: `${e.start || '제한없음'} ~ ${e.end || '제한없음'}`,
+      자리: e.spot,
+    });
+    res.json({
+      기준일: today,
+      전시중: rows.filter((e) => isExhibitActive(e, today)).map(show),
+      시작전: rows.filter((e) => e.start && today < e.start).map(show),
+      종료됨: rows.filter((e) => e.end && today > e.end).map(show),
+      장서에없는코드: rows.filter((e) => !byCode.has(e.code)).map((e) => e.code),
+    });
+  } catch (error) {
+    res.status(500).json({ error: (error as Error).message });
   }
 });
 

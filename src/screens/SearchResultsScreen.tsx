@@ -42,13 +42,21 @@ export const SearchResultsScreen = ({
     <ScreenWrapper>
       <header className="mb-8 mt-2">
         <h1 className="text-3xl font-black text-onSurface mb-1">
-          {query === '__NEW_BOOKS__' ? '새로 들어온 도서' : query === '__LAST_ADDED__' ? '마지막으로 등록된 도서' : '검색 결과'}
+          {query === '__NEW_BOOKS__'
+            ? '새로 들어온 도서'
+            : query === '__LAST_ADDED__'
+            ? '마지막으로 등록된 도서'
+            : query === '__EXHIBIT__'
+            ? results[0]?.exhibit?.name || '지금 전시 중'
+            : '검색 결과'}
         </h1>
         <p className="text-onSurfaceVariant font-medium">
           {query === '__NEW_BOOKS__'
             ? '최근 한 달 안에 새로 등록된 도서예요.'
             : query === '__LAST_ADDED__'
             ? `${formatKoreanDate(results[0]?.addedAt || '')}에 등록된 도서예요.`
+            : query === '__EXHIBIT__'
+            ? '2호집지하에 전시 중인 도서예요. 전시 중에도 대출할 수 있어요.'
             : `"${query}"에 대한 검색 결과입니다.`}
         </p>
       </header>

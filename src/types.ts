@@ -26,6 +26,16 @@ export interface Book {
     col: string;
     room: string;
   };
+  // 전시 중인 책 — 기간 동안만 location이 2호집지하로 덮어씌워진다.
+  // location은 '지금 어디 있나', exhibit.home은 '평소 어디 있나'.
+  // 전시가 끝나면 서버가 덮어쓰기를 멈추므로 이 값은 사라지고 location이 원래대로 돌아온다.
+  exhibit?: {
+    name: string;
+    start?: string;
+    end?: string;
+    note?: string;
+    home: { shelf: string; row: string; col: string; room: string };
+  };
   status: 'available' | 'borrowed' | 'overdue';
 }
 

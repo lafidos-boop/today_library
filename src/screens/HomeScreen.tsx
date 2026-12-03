@@ -1,7 +1,7 @@
 // 홈 화면 — 환영 인사, 대출 요약, 검색바, QR코드 버튼.
 import React, { useState } from 'react';
 import { motion } from 'motion/react';
-import { Search, BookOpen, QrCode, Sparkles } from 'lucide-react';
+import { Search, BookOpen, QrCode, Sparkles, Palette } from 'lucide-react';
 import { ScreenWrapper } from '../components/Layout';
 import type { Screen, Book, LoanWithBook } from '../types';
 
@@ -11,6 +11,9 @@ export const HomeScreen = ({
   selectBook,
   onSearch,
   onNewBooks,
+  onExhibits,
+  exhibitCount,
+  exhibitName,
   setScreen,
 }: {
   userName: string;
@@ -18,6 +21,9 @@ export const HomeScreen = ({
   selectBook: (b: Book) => void;
   onSearch: (query: string) => void;
   onNewBooks: () => void;
+  onExhibits: () => void;
+  exhibitCount: number;
+  exhibitName?: string;
   setScreen: (s: Screen) => void;
 }) => {
   const [searchValue, setSearchValue] = useState('');
@@ -93,7 +99,24 @@ export const HomeScreen = ({
         <div className="flex-1 h-px bg-[#e2e3d6]" />
       </div>
 
-      {/* 4. 새로 들어온 도서 */}
+      {/* 4. 지금 전시 중 — 전시가 없는 기간에는 아예 보이지 않는다 */}
+      {exhibitCount > 0 && (
+        <div className="flex justify-center mb-3">
+          <motion.button
+            whileTap={{ scale: 0.95 }}
+            onClick={onExhibits}
+            className="flex items-center gap-2 text-[#6f8a2e] text-sm font-bold py-2 px-4 rounded-full bg-[#add461]/10 hover:bg-[#add461]/20 transition-all"
+          >
+            <Palette size={14} />
+            <span>
+              {exhibitName ? `${exhibitName} · ` : ''}
+              2호집지하에 {exhibitCount}권 전시 중
+            </span>
+          </motion.button>
+        </div>
+      )}
+
+      {/* 5. 새로 들어온 도서 */}
       <div className="flex justify-center mb-8">
         <motion.button
           whileTap={{ scale: 0.95 }}

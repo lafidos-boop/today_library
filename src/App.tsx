@@ -220,10 +220,27 @@ export default function App() {
     setSearchResults(lastAddedBooks);
   };
 
+  const exhibitBooks = useMemo(() => books.filter(b => b.exhibit), [books]);
+
+  const handleExhibits = () => {
+    setSearchQuery('__EXHIBIT__');
+    setSearchResults(exhibitBooks);
+    setScreen('search-results');
+  };
+
   const handleSearch = (query: string) => {
     const term = query.toLowerCase().trim();
     const loc = parseLocationQuery(query);
     const genreQuery = parseGenreQuery(query);
+
+    // '전시'는 서가 이름이 아니라 상태다. 자리 열에 '전시대' 같은 이름을 적어 두면
+    // 서가 이름으로도 걸리지만, 자리를 비워 둔 전시까지 함께 찾아 주려면 따로 봐야 한다.
+    if ((term === '전시' || term === '전시중') && exhibitBooks.length > 0) {
+      setSearchQuery('__EXHIBIT__');
+      setSearchResults(exhibitBooks);
+      setScreen('search-results');
+      return;
+    }
 
     const matchesLocation = (book: Book) => {
       if (!loc) return false;
@@ -409,7 +426,7 @@ export default function App() {
         <AnimatePresence mode="wait">
           {screen === 'home' && (
             <motion.div key="home" className="contents">
-              <HomeScreen userName={currentUser?.name || '독서가'} loans={loans} selectBook={(b) => navigateToBook(b, 'home')} onSearch={handleSearch} onNewBooks={handleNewBooks} setScreen={setScreen} />
+              <HomeScreen userName={currentUser?.name || '독서가'} loans={loans} selectBook={(b) => navigateToBook(b, 'home')} onSearch={handleSearch} onNewBooks={handleNewBooks} onExhibits={handleExhibits} exhibitCount={exhibitBooks.length} exhibitName={exhibitBooks[0]?.exhibit?.name} setScreen={setScreen} />
             </motion.div>
           )}
           {screen === 'search-results' && (

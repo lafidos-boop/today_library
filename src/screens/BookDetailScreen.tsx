@@ -5,6 +5,12 @@ import { ScreenWrapper } from '../components/Layout';
 import type { Book, LoanWithBook } from '../types';
 import { LOAN_DAYS, addDays } from '../loanPolicy';
 
+// '2026-12-31' → '12월 31일'
+const formatUntil = (s: string): string => {
+  const m = String(s).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return m ? `${Number(m[2])}월 ${Number(m[3])}일` : s;
+};
+
 export const BookDetailScreen = ({
   book,
   onBack,
@@ -111,8 +117,23 @@ export const BookDetailScreen = ({
         <div className="flex flex-col gap-2">
           <p className="text-lg font-black text-primary leading-tight">{book.location.room}</p>
           <p className="text-sm font-bold text-onSurfaceVariant">
-            {book.location.shelf}, {book.location.row}, {book.location.col}
+            {book.exhibit
+              ? book.location.shelf
+              : `${book.location.shelf}, ${book.location.row}, ${book.location.col}`}
           </p>
+          {book.exhibit && (
+            <div className="mt-2 pt-3 border-t border-[#e2e3d6]/60 flex flex-col gap-1">
+              <p className="text-sm font-black text-[#6f8a2e]">
+                {book.exhibit.name} 전시 중
+                {book.exhibit.end ? ` · ${formatUntil(book.exhibit.end)}까지` : ''}
+              </p>
+              <p className="text-xs font-bold text-onSurfaceVariant/70">
+                평소 자리: {book.exhibit.home.room} {book.exhibit.home.shelf}, {book.exhibit.home.row},{' '}
+                {book.exhibit.home.col}
+              </p>
+              <p className="text-xs font-medium text-onSurfaceVariant/60">전시 중에도 대출할 수 있어요.</p>
+            </div>
+          )}
         </div>
       </div>
 

@@ -29,6 +29,10 @@ export const SearchResultsScreen = ({
 }) => {
   const [searchValue, setSearchValue] = useState(query);
 
+  // 서가를 점검할 때 '몇 권이 꽂혀 있어야 하나'를 알려면 대출 중인 수가 함께 보여야 한다.
+  // 바를 따로 두지 않고 결과 문구 뒤에 같은 글씨로 이어 붙인다.
+  const outCount = results.filter((b) => b.status === 'borrowed' || b.status === 'overdue').length;
+
   let lastAddedDate = '';
   let lastAddedBooks: Book[] = [];
   if (query === '__NEW_BOOKS__' && results.length === 0) {
@@ -57,7 +61,7 @@ export const SearchResultsScreen = ({
             ? `${formatKoreanDate(results[0]?.addedAt || '')}에 등록된 도서예요.`
             : query === '__EXHIBIT__'
             ? '2호집지하에 전시 중인 도서예요. 전시 중에도 대출할 수 있어요.'
-            : `"${query}"에 대한 검색 결과입니다.`}
+            : `"${query}"에 대한 검색 결과입니다. 총 ${results.length}권, ${outCount}권 대출 중입니다.`}
         </p>
       </header>
 

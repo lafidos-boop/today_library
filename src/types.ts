@@ -9,7 +9,10 @@ export type Screen =
   | 'my-loans'
   | 'profile'
   | 'admin'
-  | 'search-results';
+  | 'search-results'
+  // 서가 둘러보기 — 책장 격자와 칸 안의 책 목록을 함께 맡는다.
+  // 칸을 고르면 같은 화면 안에서 목록으로 바뀌므로 screen 값은 하나다.
+  | 'shelf-browse';
 
 export interface Book {
   id: string;

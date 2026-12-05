@@ -1,9 +1,17 @@
-// 홈 화면 — 환영 인사, 대출 요약, 검색바, QR코드 버튼.
+// 홈 화면 — 환영 인사, 대출 요약, 검색바, 신착, 서가에서 찾기.
+//
+// 선과 테두리로 영역을 나누던 것을 톤이 다른 '면'으로 나누는 쪽으로 바꿨다(안 2).
+// 인사말과 대출 현황이 한 올리브 패널에 들어가고, 숫자만 흰 알약으로 떠 있다.
+// 담는 내용은 전과 같다 — 모양만 다르다.
+//
+// QR코드 버튼이 있었으나 onClick 없이 모양만 있던 자리라 걷어냈다.
+// 바코드 스캔을 붙이려면 카메라 권한과 인식 라이브러리가 필요하다.
 import React, { useState } from 'react';
 import { motion } from 'motion/react';
-import { Search, BookOpen, QrCode, Sparkles, Palette } from 'lucide-react';
+import { Search, Sparkles, Palette, Leaf } from 'lucide-react';
 import { ScreenWrapper } from '../components/Layout';
 import type { Screen, Book, LoanWithBook } from '../types';
+import type { RoomInfo } from '../shelfMap';
 
 export const HomeScreen = ({
   userName,
@@ -15,6 +23,9 @@ export const HomeScreen = ({
   exhibitCount,
   exhibitName,
   setScreen,
+  rooms,
+  onPickRoom,
+  newBooksSince,
 }: {
   userName: string;
   loans: LoanWithBook[];
@@ -25,87 +36,94 @@ export const HomeScreen = ({
   exhibitCount: number;
   exhibitName?: string;
   setScreen: (s: Screen) => void;
+  rooms: RoomInfo[];
+  onPickRoom: (room: string) => void;
+  newBooksSince: string;
 }) => {
   const [searchValue, setSearchValue] = useState('');
 
   const borrowingCount = loans.filter((l) => !l.isOverdue).length;
   const overdueCount = loans.filter((l) => l.isOverdue).length;
 
+  const submit = () => {
+    if (searchValue.trim()) onSearch(searchValue.trim());
+  };
+
   return (
     <ScreenWrapper>
-      <header className="mb-6 mt-2">
-        <h1 className="text-2xl font-bold text-onSurface/80 mb-1">반가워요, {userName}님</h1>
-        <p className="text-sm text-onSurfaceVariant/70 font-medium">지혜의 숲에서 당신을 기다리고 있어요.</p>
-      </header>
-
-      {/* 1. 나의 대출 현황 */}
+      {/* 1. 인사 + 나의 대출 현황 — 하나의 면 */}
       <motion.div
-        whileTap={{ scale: 0.98 }}
+        whileTap={{ scale: 0.985 }}
         onClick={() => setScreen('my-loans')}
-        className="p-7 bg-white rounded-3xl flex flex-col justify-between relative overflow-hidden shadow-sm border border-[#e2e3d6]/30 mb-6 cursor-pointer"
+        className="relative overflow-hidden cursor-pointer mt-2 mb-5"
+        style={{ background: '#e9eedb', borderRadius: 26, padding: '24px 24px 22px' }}
       >
-        <div className="absolute -right-6 -top-6 w-32 h-32 bg-primary/5 rounded-full blur-3xl" />
-        <div className="flex justify-between items-start z-10 mb-8">
-          <div>
-            <h2 className="text-xl font-black text-onSurface mb-1">나의 대출 현황</h2>
-            <p className="text-sm text-onSurfaceVariant font-medium">정해진 기간 내에 지혜를 반납하세요.</p>
-          </div>
-          <BookOpen className="text-primaryContainer" size={28} />
-        </div>
-        <div className="flex gap-10 z-10">
-          <div className="flex flex-col">
-            <span className="text-4xl font-black text-primary">{borrowingCount}</span>
-            <span className="text-[11px] font-bold text-onSurfaceVariant uppercase tracking-widest mt-1">대출 중</span>
-          </div>
-          <div className="flex flex-col">
-            <span className="text-4xl font-black text-error">{overdueCount}</span>
-            <span className="text-[11px] font-bold text-onSurfaceVariant uppercase tracking-widest mt-1">연체</span>
+        <Leaf
+          size={190}
+          strokeWidth={1}
+          className="absolute pointer-events-none"
+          style={{ right: -56, top: -42, color: '#ffffff', opacity: 0.38 }}
+        />
+        <div className="relative">
+          <h1 className="text-2xl font-black" style={{ color: '#2f3a22', letterSpacing: '-0.5px' }}>
+            반가워요, {userName}님
+          </h1>
+          <p className="text-[13px] mt-1" style={{ color: '#5c6650' }}>
+            지혜의 숲에서 당신을 기다리고 있어요.
+          </p>
+
+          <div className="flex gap-2.5 mt-5">
+            <div className="flex-1 bg-white flex items-baseline gap-2" style={{ borderRadius: 16, padding: '13px 16px' }}>
+              <span className="text-2xl font-black leading-none" style={{ color: '#476500' }}>{borrowingCount}</span>
+              <span className="text-[11px] font-bold" style={{ color: '#6b7360' }}>대출 중</span>
+            </div>
+            <div className="flex-1 bg-white flex items-baseline gap-2" style={{ borderRadius: 16, padding: '13px 16px' }}>
+              <span
+                className="text-2xl font-black leading-none"
+                style={{ color: overdueCount > 0 ? '#b3261e' : '#1a1c16' }}
+              >
+                {overdueCount}
+              </span>
+              <span className="text-[11px] font-bold" style={{ color: '#6b7360' }}>연체</span>
+            </div>
           </div>
         </div>
       </motion.div>
 
       {/* 2. 검색 바 */}
-      <div className="relative mb-6 group">
+      <div className="relative mb-6">
         <input
           type="text"
           value={searchValue}
           onChange={(e) => setSearchValue(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && searchValue.trim()) {
-              onSearch(searchValue.trim());
-            }
-          }}
+          onKeyDown={(e) => { if (e.key === 'Enter') submit(); }}
           placeholder="제목, 저자, 출판사 등 검색"
-          className="w-full bg-white border border-[#e2e3d6]/60 rounded-2xl py-5 pl-6 pr-16 text-base text-onSurface placeholder:text-onSurfaceVariant/40 shadow-sm focus:ring-2 focus:ring-primary/10 transition-all font-medium"
+          className="w-full bg-white border-0 text-base font-medium"
+          style={{
+            borderRadius: 20,
+            padding: '18px 62px 18px 20px',
+            color: '#1a1c16',
+            boxShadow: '0 1px 3px rgba(60,70,40,.08)',
+          }}
         />
         <button
-          onClick={() => searchValue.trim() && onSearch(searchValue.trim())}
-          className="absolute right-3 top-1/2 -translate-y-1/2 w-10 h-10 flex items-center justify-center bg-primary text-white rounded-xl shadow-lg shadow-primary/20 active:scale-90 transition-all"
+          onClick={submit}
+          aria-label="검색"
+          className="absolute right-2 top-2 w-11 h-11 flex items-center justify-center text-white active:scale-90 transition-all"
+          style={{ background: '#476500', borderRadius: 15 }}
         >
-          <Search size={18} />
+          <Search size={19} />
         </button>
       </div>
 
-      {/* 3. QR 코드로 검색 (미구현 — 추후 작업) */}
-      <div className="flex items-center gap-3 mb-4">
-        <div className="flex-1 h-px bg-[#e2e3d6]" />
-        <motion.button
-          whileTap={{ scale: 0.95 }}
-          className="flex items-center gap-2 px-4 py-2 bg-[#eeefe2] text-[#76786D] rounded-full text-xs font-bold border border-[#dcddd0] active:scale-95 transition-all"
-        >
-          <QrCode size={13} />
-          <span>QR코드로 검색</span>
-        </motion.button>
-        <div className="flex-1 h-px bg-[#e2e3d6]" />
-      </div>
-
-      {/* 4. 지금 전시 중 — 전시가 없는 기간에는 아예 보이지 않는다 */}
+      {/* 3. 지금 전시 중 — 전시가 없는 기간에는 아예 보이지 않는다 */}
       {exhibitCount > 0 && (
         <div className="flex justify-center mb-3">
           <motion.button
             whileTap={{ scale: 0.95 }}
             onClick={onExhibits}
-            className="flex items-center gap-2 text-[#6f8a2e] text-sm font-bold py-2 px-4 rounded-full bg-[#add461]/10 hover:bg-[#add461]/20 transition-all"
+            className="flex items-center gap-2 text-sm font-bold py-2 px-4 rounded-full transition-all"
+            style={{ color: '#6f8a2e', background: '#eef3dd' }}
           >
             <Palette size={14} />
             <span>
@@ -116,17 +134,49 @@ export const HomeScreen = ({
         </div>
       )}
 
-      {/* 5. 새로 들어온 도서 */}
-      <div className="flex justify-center mb-8">
+      {/* 4. 새로 들어온 도서 */}
+      <div className="text-center mb-7">
         <motion.button
           whileTap={{ scale: 0.95 }}
           onClick={onNewBooks}
-          className="flex items-center gap-2 text-primary text-sm font-bold py-2 px-4 rounded-full hover:bg-primary/5 transition-all"
+          className="inline-flex items-center gap-1.5 text-[13px] font-bold"
+          style={{ color: '#476500' }}
         >
           <Sparkles size={14} />
           <span>새로 들어온 도서를 확인해보세요.</span>
         </motion.button>
+        <div className="text-[10px] mt-1" style={{ color: '#9aa08c' }}>{newBooksSince}</div>
       </div>
+
+      {/* 5. 서가에서 찾기 */}
+      {rooms.length > 0 && (
+        <div>
+          <div
+            className="text-xs font-black text-center mb-2.5"
+            style={{ color: '#8a8f7e', letterSpacing: '1px' }}
+          >
+            서가에서 찾기
+          </div>
+          <div className="grid grid-cols-2 gap-2.5">
+            {rooms.map((r) => (
+              <motion.button
+                key={r.name}
+                whileTap={{ scale: 0.96 }}
+                onClick={() => onPickRoom(r.name)}
+                className="text-left"
+                style={{ background: '#f1f0e1', borderRadius: 18, padding: '14px 16px' }}
+              >
+                <div className="text-[14px] font-black truncate" style={{ color: '#3b4a2a', letterSpacing: '-0.3px' }}>
+                  {r.name}
+                </div>
+                <div className="text-[11px] font-bold mt-1 truncate" style={{ color: '#8a9079' }}>
+                  {r.shelves.map((s) => s.name).join(' · ')}
+                </div>
+              </motion.button>
+            ))}
+          </div>
+        </div>
+      )}
     </ScreenWrapper>
   );
 };

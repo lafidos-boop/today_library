@@ -17,6 +17,9 @@ import { BookDetailScreen } from './screens/BookDetailScreen';
 import { MyLoansScreen } from './screens/MyLoansScreen';
 import { ProfileScreen } from './screens/ProfileScreen';
 import { AdminDashboard } from './screens/admin/AdminDashboard';
+import { ShelfBrowseScreen } from './screens/ShelfBrowseScreen';
+import { ShelfSectionScreen } from './screens/ShelfSectionScreen';
+import { buildRooms } from './shelfMap';
 import { authFetch, setAuthToken } from './authFetch';
 import { LOAN_DAYS, addDays } from './loanPolicy';
 
@@ -69,6 +72,10 @@ export default function App() {
   const [loans, setLoans] = useState<(Loan & { book: Book })[]>([]);
   const [profileImage, setProfileImage] = useState("https://picsum.photos/seed/reader/200/200");
   const [adminBackFn, setAdminBackFn] = useState<(() => void) | null>(null);
+
+  // 서가 둘러보기 — 어느 열람실을 보고 있는지, 칸을 열었다면 어느 칸인지.
+  const [shelfRoom, setShelfRoom] = useState<string>('');
+  const [shelfCell, setShelfCell] = useState<{ shelf: string; row: string; col: string } | null>(null);
 
   React.useEffect(() => {
     if (currentUser?.profileImage) {
@@ -159,9 +166,10 @@ export default function App() {
 
   // === 위치(서가/행/열) 쿼리 파서 ===
   // 서가 이름은 장서에 실제로 들어 있는 값에서 뽑아 쓴다.
-  // 전에는 [a-g]로 박혀 있어서 J서가(2호집301호)·K서가(2호집지하)와
-  // 오늘제주의 거실·안방이 위치 검색에서 빠졌다. 그렇다고 [a-z]로 넓히면
-  // "t" 같은 한 글자 제목 검색이 위치 검색에 가로채인다.
+  // 전에는 [a-g]로 박혀 있어서 J서가(2호집301호)와 오늘제주의 거실·안방이
+  // 위치 검색에서 빠졌다. 그렇다고 [a-z]로 넓히면 "t" 같은 한 글자 제목
+  // 검색이 위치 검색에 가로채인다.
+  // 전시 중인 책의 서가는 '전시' 탭의 자리 열이 정하므로 그 값도 여기 섞인다.
   const shelfNames = useMemo(() => {
     const names = new Set<string>();
     for (const b of books) {
@@ -196,9 +204,19 @@ export default function App() {
     return g.length > 0 ? g.toLowerCase() : null;
   };
 
+  // 신착 기준일 — 홈의 안내 문구와 실제 목록이 어긋나지 않도록 한 군데서 정한다.
+  const newBooksFrom = () => {
+    const d = new Date();
+    d.setMonth(d.getMonth() - 1);
+    return d;
+  };
+  const newBooksSince = useMemo(() => {
+    const d = newBooksFrom();
+    return `${d.getMonth() + 1}월 ${d.getDate()}일 이후 등록된 책`;
+  }, []);
+
   const handleNewBooks = () => {
-    const oneMonthAgo = new Date();
-    oneMonthAgo.setMonth(oneMonthAgo.getMonth() - 1);
+    const oneMonthAgo = newBooksFrom();
 
     const parseDate = (s: string): Date | null => {
       if (!s) return null;
@@ -221,6 +239,19 @@ export default function App() {
   };
 
   const exhibitBooks = useMemo(() => books.filter(b => b.exhibit), [books]);
+
+  // 열람실 → 서가 → 칸. 전시 나간 책도 평소 자리로 돌려 세므로 books 전체를 넘긴다.
+  const roomInfos = useMemo(() => buildRooms(books), [books]);
+  const browseRoom = roomInfos.find((r) => r.name === shelfRoom) || roomInfos[0];
+  const browseCell = shelfCell
+    ? browseRoom?.shelves.find((s) => s.name === shelfCell.shelf)?.cells.get(`${shelfCell.row}-${shelfCell.col}`)
+    : undefined;
+
+  const openShelfRoom = (room: string) => {
+    setShelfRoom(room);
+    setShelfCell(null);
+    setScreen('shelf-browse');
+  };
 
   const handleExhibits = () => {
     setSearchQuery('__EXHIBIT__');
@@ -318,9 +349,10 @@ export default function App() {
   };
 
   // book-detail 진입 시 어느 화면에서 왔는지 추적 → handleBack 정확히 복귀
-  const [bookDetailSource, setBookDetailSource] = useState<'home' | 'search-results' | 'my-loans'>('home');
+  type BookSource = 'home' | 'search-results' | 'my-loans' | 'shelf-browse';
+  const [bookDetailSource, setBookDetailSource] = useState<BookSource>('home');
 
-  const navigateToBook = (book: Book, source: 'home' | 'search-results' | 'my-loans' = 'home') => {
+  const navigateToBook = (book: Book, source: BookSource = 'home') => {
     setSelectedBook(book);
     setBookDetailSource(source);
     setScreen('book-detail');
@@ -333,6 +365,9 @@ export default function App() {
         setScreen('my-loans');
       } else if (bookDetailSource === 'search-results' && searchQuery) {
         setScreen('search-results');
+      } else if (bookDetailSource === 'shelf-browse') {
+        // 보고 있던 칸이 그대로 남아 있으므로 그 목록으로 돌아간다.
+        setScreen('shelf-browse');
       } else {
         setScreen('home');
       }
@@ -340,6 +375,9 @@ export default function App() {
     } else if (screen === 'search-results') {
       setScreen('home');
       setSearchQuery('');
+    } else if (screen === 'shelf-browse') {
+      if (shelfCell) setShelfCell(null);
+      else setScreen('home');
     } else if (screen === 'admin') {
       setScreen('profile');
     }
@@ -371,6 +409,7 @@ export default function App() {
       case 'profile': return '내 정보';
       case 'admin': return '오늘책방';
       case 'search-results': return '검색 결과';
+      case 'shelf-browse': return '서가 둘러보기';
       default: return '오늘책방';
     }
   };
@@ -418,7 +457,7 @@ export default function App() {
         title={getHeaderTitle()}
         showBack={false}
         rightText={screen === 'admin' ? (adminBackFn ? '운영관리' : '운영현황') : undefined}
-        exitLabel={adminBackFn ? '뒤로' : (screen === 'book-detail' || screen === 'search-results') ? '뒤로' : undefined}
+        exitLabel={adminBackFn ? '뒤로' : (screen === 'book-detail' || screen === 'search-results' || screen === 'shelf-browse') ? '뒤로' : undefined}
         onBack={adminBackFn ?? handleBack}
       />
 
@@ -426,7 +465,7 @@ export default function App() {
         <AnimatePresence mode="wait">
           {screen === 'home' && (
             <motion.div key="home" className="contents">
-              <HomeScreen userName={currentUser?.name || '독서가'} loans={loans} selectBook={(b) => navigateToBook(b, 'home')} onSearch={handleSearch} onNewBooks={handleNewBooks} onExhibits={handleExhibits} exhibitCount={exhibitBooks.length} exhibitName={exhibitBooks[0]?.exhibit?.name} setScreen={setScreen} />
+              <HomeScreen userName={currentUser?.name || '독서가'} loans={loans} selectBook={(b) => navigateToBook(b, 'home')} onSearch={handleSearch} onNewBooks={handleNewBooks} onExhibits={handleExhibits} exhibitCount={exhibitBooks.length} exhibitName={exhibitBooks[0]?.exhibit?.name} setScreen={setScreen} rooms={roomInfos} onPickRoom={openShelfRoom} newBooksSince={newBooksSince} />
             </motion.div>
           )}
           {screen === 'search-results' && (
@@ -439,6 +478,23 @@ export default function App() {
                 onSearch={handleSearch}
                 onShowLastAdded={handleShowLastAdded}
               />
+            </motion.div>
+          )}
+          {screen === 'shelf-browse' && browseRoom && (
+            <motion.div key="shelf" className="contents">
+              {shelfCell && browseCell ? (
+                <ShelfSectionScreen
+                  room={browseRoom.name}
+                  shelf={shelfCell.shelf}
+                  cell={browseCell}
+                  selectBook={(b) => navigateToBook(b, 'shelf-browse')}
+                />
+              ) : (
+                <ShelfBrowseScreen
+                  room={browseRoom}
+                  onPickCell={(shelf, row, col) => setShelfCell({ shelf, row, col })}
+                />
+              )}
             </motion.div>
           )}
           {screen === 'book-detail' && selectedBook && (
@@ -523,7 +579,7 @@ export default function App() {
         active={
           screen === 'book-detail'
             ? (bookDetailSource === 'my-loans' ? 'my-loans' : 'home')
-            : (screen === 'admin' || screen === 'search-results' ? 'home' : screen)
+            : (screen === 'admin' || screen === 'search-results' || screen === 'shelf-browse' ? 'home' : screen)
         }
         setScreen={setScreen}
       />

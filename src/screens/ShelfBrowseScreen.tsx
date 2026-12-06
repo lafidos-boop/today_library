@@ -4,7 +4,11 @@
 // '어느 칸이 무슨 칸인지'가 묻혔다. 숫자는 칸을 열고 들어간 섹션 화면에 있다.
 //
 // 권수 줄은 서가 탭 '아래'에 있어야 한다. 위에 두면 A·B를 합친 수로 읽힌다.
-import React, { useState } from 'react';
+//
+// 고른 서가(탭)는 이 화면이 아니라 App이 들고 있다. 칸을 열면 섹션 화면이
+// 대신 그려지면서 이 화면이 언마운트되는데, 여기에 두면 뒤로 왔을 때
+// 첫 서가로 되돌아간다 — 안방을 보다 뒤로 가면 거실이 나왔다.
+import React from 'react';
 import { ScreenWrapper } from '../components/Layout';
 import type { RoomInfo } from '../shelfMap';
 
@@ -14,12 +18,16 @@ const MIN_CELL = 64;
 
 export const ShelfBrowseScreen = ({
   room,
+  shelfName,
+  onPickShelf,
   onPickCell,
 }: {
   room: RoomInfo;
+  /** 빈 문자열이면 그 열람실의 첫 서가. */
+  shelfName: string;
+  onPickShelf: (shelf: string) => void;
   onPickCell: (shelf: string, row: string, col: string) => void;
 }) => {
-  const [shelfName, setShelfName] = useState(room.shelves[0]?.name || '');
   const shelf = room.shelves.find((s) => s.name === shelfName) || room.shelves[0];
 
   if (!shelf) {
@@ -47,7 +55,7 @@ export const ShelfBrowseScreen = ({
           return (
             <button
               key={s.name}
-              onClick={() => setShelfName(s.name)}
+              onClick={() => onPickShelf(s.name)}
               className="text-sm font-black transition-colors"
               style={{
                 padding: '0 22px 9px',

@@ -75,6 +75,9 @@ export default function App() {
 
   // 서가 둘러보기 — 어느 열람실을 보고 있는지, 칸을 열었다면 어느 칸인지.
   const [shelfRoom, setShelfRoom] = useState<string>('');
+  // 고른 서가 탭. 빈 문자열이면 그 열람실의 첫 서가.
+  // 둘러보기 화면에 두면 칸을 열었다 뒤로 왔을 때 언마운트되며 사라진다.
+  const [shelfName, setShelfName] = useState<string>('');
   const [shelfCell, setShelfCell] = useState<{ shelf: string; row: string; col: string } | null>(null);
 
   React.useEffect(() => {
@@ -249,6 +252,7 @@ export default function App() {
 
   const openShelfRoom = (room: string) => {
     setShelfRoom(room);
+    setShelfName('');
     setShelfCell(null);
     setScreen('shelf-browse');
   };
@@ -492,7 +496,12 @@ export default function App() {
               ) : (
                 <ShelfBrowseScreen
                   room={browseRoom}
-                  onPickCell={(shelf, row, col) => setShelfCell({ shelf, row, col })}
+                  shelfName={shelfName}
+                  onPickShelf={setShelfName}
+                  onPickCell={(shelf, row, col) => {
+                    setShelfName(shelf);
+                    setShelfCell({ shelf, row, col });
+                  }}
                 />
               )}
             </motion.div>
